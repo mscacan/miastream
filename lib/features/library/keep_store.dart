@@ -42,7 +42,19 @@ class KeepStore extends ChangeNotifier {
   bool isFavorite(String id) => _favorites.contains(id);
 
   List<MediaEntry> favoritesIn(List<MediaEntry> entries) {
-    return [for (final entry in entries) if (_favorites.contains(entry.id)) entry];
+    if (_favorites.isEmpty) {
+      return const [];
+    }
+    final out = <MediaEntry>[];
+    for (final entry in entries) {
+      if (_favorites.contains(entry.id)) {
+        out.add(entry);
+        if (out.length >= _favorites.length || out.length >= 48) {
+          break;
+        }
+      }
+    }
+    return out;
   }
 
   KeptSpot? spotOf(String id) => _spots[id];
@@ -53,8 +65,23 @@ class KeepStore extends ChangeNotifier {
     return recentIn(entries);
   }
 
+  List<MediaEntry>? _indexSource;
+  Map<String, MediaEntry>? _index;
+
+  Map<String, MediaEntry> _entryIndex(List<MediaEntry> entries) {
+    if (identical(entries, _indexSource) && _index != null) {
+      return _index!;
+    }
+    _indexSource = entries;
+    _index = {for (final entry in entries) entry.id: entry};
+    return _index!;
+  }
+
   List<MediaEntry> recentIn(List<MediaEntry> entries) {
-    final byId = {for (final entry in entries) entry.id: entry};
+    if (_spots.isEmpty) {
+      return const [];
+    }
+    final byId = _entryIndex(entries);
     final recent = <MediaEntry>[];
     final seen = <String>{};
     for (final id in _spots.keys.toList().reversed) {
@@ -64,6 +91,9 @@ class KeepStore extends ChangeNotifier {
       final entry = byId[id] ?? _parentEntry(id, byId);
       if (entry != null && seen.add(entry.id)) {
         recent.add(entry);
+        if (recent.length >= 24) {
+          break;
+        }
       }
     }
     return recent;
@@ -77,7 +107,10 @@ class KeepStore extends ChangeNotifier {
   }
 
   List<OpenEpisode> unfinishedEpisodes(List<MediaEntry> entries) {
-    final byId = {for (final entry in entries) entry.id: entry};
+    if (_spots.isEmpty) {
+      return const [];
+    }
+    final byId = _entryIndex(entries);
     final open = <OpenEpisode>[];
     for (final id in _spots.keys.toList().reversed) {
       final spot = _spots[id];
@@ -89,6 +122,9 @@ class KeepStore extends ChangeNotifier {
         final entry = byId[id];
         if (entry != null) {
           open.add(OpenEpisode(entry: entry, title: spot.title, ms: spot.ms));
+          if (open.length >= 24) {
+            break;
+          }
         }
         continue;
       }
@@ -105,15 +141,27 @@ class KeepStore extends ChangeNotifier {
           number: int.tryParse(parts[2]),
         ),
       );
+      if (open.length >= 24) {
+        break;
+      }
     }
     return open;
   }
 
   List<MediaEntry> framesIn(List<MediaEntry> entries) {
-    return [
-      for (final entry in entries)
-        if (_spots[entry.id]?.frame != null) entry,
-    ];
+    if (_spots.isEmpty) {
+      return const [];
+    }
+    final out = <MediaEntry>[];
+    for (final entry in entries) {
+      if (_spots[entry.id]?.frame != null) {
+        out.add(entry);
+        if (out.length >= 24) {
+          break;
+        }
+      }
+    }
+    return out;
   }
 
   Map<String, dynamic> carryBag() {
@@ -202,10 +250,16 @@ class KeepStore extends ChangeNotifier {
   }
 
   List<MediaEntry> shortOnes(List<MediaEntry> entries) {
-    return [
-      for (final entry in entries)
-        if (entry.minutes != null && entry.minutes! > 0 && entry.minutes! <= 45) entry,
-    ];
+    final out = <MediaEntry>[];
+    for (final entry in entries) {
+      if (entry.minutes != null && entry.minutes! > 0 && entry.minutes! <= 45) {
+        out.add(entry);
+        if (out.length >= 24) {
+          break;
+        }
+      }
+    }
+    return out;
   }
 
   Future<void> ensureLoaded() async {

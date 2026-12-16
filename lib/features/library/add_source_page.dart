@@ -191,6 +191,12 @@ class _SourceFormState extends State<_SourceForm> with SingleTickerProviderState
   final _username = TextEditingController();
   final _password = TextEditingController();
   final _mac = TextEditingController();
+  final _labelFocus = FocusNode(debugLabel: 'Kaynak ad');
+  final _primaryFocus = FocusNode(debugLabel: 'Kaynak sunucu');
+  final _usernameFocus = FocusNode(debugLabel: 'Kaynak kullanıcı');
+  final _passwordFocus = FocusNode(debugLabel: 'Kaynak şifre');
+  final _macFocus = FocusNode(debugLabel: 'Kaynak mac');
+  final _saveFocus = FocusNode(debugLabel: 'Kaynak kaydet');
   String? _error;
   var _busy = false;
   late final AnimationController _motion = AnimationController(
@@ -206,7 +212,57 @@ class _SourceFormState extends State<_SourceForm> with SingleTickerProviderState
     _username.dispose();
     _password.dispose();
     _mac.dispose();
+    _labelFocus.dispose();
+    _primaryFocus.dispose();
+    _usernameFocus.dispose();
+    _passwordFocus.dispose();
+    _macFocus.dispose();
+    _saveFocus.dispose();
     super.dispose();
+  }
+
+  Future<void> _editField({
+    required String title,
+    required TextEditingController controller,
+    bool obscure = false,
+    TextInputType? keyboardType,
+  }) async {
+    final draft = TextEditingController(text: controller.text);
+    final value = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFF15151B),
+          title: Text(title, style: MiaType.outfit(22, 700, color: Colors.white)),
+          content: SizedBox(
+            width: 480,
+            child: TextField(
+              controller: draft,
+              autofocus: true,
+              obscureText: obscure,
+              keyboardType: keyboardType,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (text) => Navigator.pop(context, text),
+              decoration: InputDecoration(labelText: title),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Vazgeç')),
+            FilledButton(
+              autofocus: false,
+              onPressed: () => Navigator.pop(context, draft.text),
+              child: const Text('Tamam'),
+            ),
+          ],
+        );
+      },
+    );
+    draft.dispose();
+    if (value == null || !mounted) {
+      return;
+    }
+    setState(() => controller.text = value.trim());
   }
 
   Future<void> _save() async {
@@ -323,6 +379,9 @@ class _SourceFormState extends State<_SourceForm> with SingleTickerProviderState
         },
       );
     }
+    if (MiaDevice.isTv) {
+      return _tvForm(context);
+    }
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
       children: [
@@ -335,23 +394,44 @@ class _SourceFormState extends State<_SourceForm> with SingleTickerProviderState
         ],
         TextField(
           controller: _label,
+          focusNode: _labelFocus,
+          textInputAction: TextInputAction.next,
+          onSubmitted: (_) => _primaryFocus.requestFocus(),
           decoration: const InputDecoration(labelText: 'Ad'),
         ),
         const SizedBox(height: 12),
         TextField(
           controller: _primary,
+          focusNode: _primaryFocus,
+          keyboardType: TextInputType.url,
+          textInputAction: widget.kind == UserSourceKind.m3u ? TextInputAction.done : TextInputAction.next,
+          onSubmitted: (_) {
+            if (widget.kind == UserSourceKind.xtream) {
+              _usernameFocus.requestFocus();
+            } else if (widget.kind == UserSourceKind.stalker) {
+              _macFocus.requestFocus();
+            } else {
+              _saveFocus.requestFocus();
+            }
+          },
           decoration: InputDecoration(labelText: _primaryLabel(widget.kind)),
         ),
         if (widget.kind == UserSourceKind.xtream) ...[
           const SizedBox(height: 12),
           TextField(
             controller: _username,
+            focusNode: _usernameFocus,
+            textInputAction: TextInputAction.next,
+            onSubmitted: (_) => _passwordFocus.requestFocus(),
             decoration: const InputDecoration(labelText: 'Kullanıcı adı'),
           ),
           const SizedBox(height: 12),
           TextField(
             controller: _password,
+            focusNode: _passwordFocus,
             obscureText: true,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _saveFocus.requestFocus(),
             decoration: const InputDecoration(labelText: 'Şifre'),
           ),
         ],
@@ -359,6 +439,9 @@ class _SourceFormState extends State<_SourceForm> with SingleTickerProviderState
           const SizedBox(height: 12),
           TextField(
             controller: _mac,
+            focusNode: _macFocus,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _saveFocus.requestFocus(),
             decoration: const InputDecoration(labelText: 'MAC adresi'),
           ),
         ],
@@ -368,6 +451,7 @@ class _SourceFormState extends State<_SourceForm> with SingleTickerProviderState
         ],
         const SizedBox(height: 20),
         FilledButton(
+          focusNode: _saveFocus,
           onPressed: _busy ? null : _save,
           child: _busy
               ? const SizedBox(
@@ -378,6 +462,135 @@ class _SourceFormState extends State<_SourceForm> with SingleTickerProviderState
               : const Text('Kaydet'),
         ),
       ],
+    );
+  }
+
+  Widget _tvForm(BuildContext context) {
+    final primary = _primaryLabel(widget.kind);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(28, 12, 28, 36),
+      children: [
+        Text(
+          'Alanı seç, OK ile yaz. Aşağı/yukarı ile sıradaki alana geç.',
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+        const SizedBox(height: 18),
+        if (widget.kind == UserSourceKind.stalker) ...[
+          Text(
+            'Stalker, bazı sağlayıcıların kullandığı portaldır. Portal adresini ve cihazının MAC adresini yazarsın.',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 16),
+        ],
+        _TvFieldRow(
+          autofocus: true,
+          label: 'Ad',
+          value: _label.text,
+          onEdit: () => _editField(title: 'Ad', controller: _label),
+        ),
+        _TvFieldRow(
+          label: primary,
+          value: _primary.text,
+          onEdit: () => _editField(
+            title: primary,
+            controller: _primary,
+            keyboardType: TextInputType.url,
+          ),
+        ),
+        if (widget.kind == UserSourceKind.xtream) ...[
+          _TvFieldRow(
+            label: 'Kullanıcı adı',
+            value: _username.text,
+            onEdit: () => _editField(title: 'Kullanıcı adı', controller: _username),
+          ),
+          _TvFieldRow(
+            label: 'Şifre',
+            value: _password.text,
+            obscure: true,
+            onEdit: () => _editField(title: 'Şifre', controller: _password, obscure: true),
+          ),
+        ],
+        if (widget.kind == UserSourceKind.stalker)
+          _TvFieldRow(
+            label: 'MAC adresi',
+            value: _mac.text,
+            onEdit: () => _editField(title: 'MAC adresi', controller: _mac),
+          ),
+        if (_error != null) ...[
+          const SizedBox(height: 12),
+          Text(_error!, style: MiaType.manrope(14, 700, color: context.mia.accent)),
+        ],
+        const SizedBox(height: 24),
+        FilledButton(
+          focusNode: _saveFocus,
+          style: FilledButton.styleFrom(
+            minimumSize: const Size.fromHeight(52),
+          ).copyWith(side: MiaTheme.lightFocusRing),
+          onPressed: _busy ? null : _save,
+          child: const Text('Kaydet'),
+        ),
+      ],
+    );
+  }
+}
+
+class _TvFieldRow extends StatelessWidget {
+  const _TvFieldRow({
+    required this.label,
+    required this.value,
+    required this.onEdit,
+    this.autofocus = false,
+    this.obscure = false,
+  });
+
+  final String label;
+  final String value;
+  final VoidCallback onEdit;
+  final bool autofocus;
+  final bool obscure;
+
+  @override
+  Widget build(BuildContext context) {
+    final empty = value.trim().isEmpty;
+    final shown = empty ? 'Yazmak için OK' : (obscure ? '•' * value.trim().length.clamp(4, 16) : value);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: FocusFrame(
+        autofocus: autofocus,
+        onTap: onEdit,
+        radius: 14,
+        scale: 1.02,
+        child: Ink(
+          decoration: BoxDecoration(
+            color: context.mia.card,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: context.mia.line),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(label, style: MiaType.manrope(13, 700, color: const Color(0xFF9A9AA3))),
+                      const SizedBox(height: 6),
+                      Text(
+                        shown,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: MiaType.manrope(17, 700, color: empty ? const Color(0xFF6E6E78) : Colors.white),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.edit_outlined, color: Colors.white70),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

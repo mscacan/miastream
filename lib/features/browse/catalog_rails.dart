@@ -16,7 +16,12 @@ List<CatalogRail> smartRails(List<MediaEntry> entries, {List<MediaEntry> watched
     return const [];
   }
   final series = entries.first.section == ShellSection.series;
-  final facts = [for (final entry in entries) _Fact(entry)];
+  // Büyük paketlerde her kayıt için Fact üretmek TV'de çökertiyor.
+  const limit = 500;
+  final step = entries.length <= limit ? 1 : (entries.length / limit).ceil();
+  final facts = <_Fact>[
+    for (var i = 0; i < entries.length; i += step) _Fact(entries[i]),
+  ];
   final taken = <String>{};
   final rails = <CatalogRail>[];
 

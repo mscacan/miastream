@@ -86,13 +86,8 @@ class _HomePageState extends State<HomePage> {
       listenable: Listenable.merge([widget.library, widget.keeps]),
       builder: (context, _) {
         final look = LookScope.of(context);
-        final pool = [
-          for (final entry in widget.library.entries)
-            if (entry.section == ShellSection.movies ||
-                entry.section == ShellSection.series ||
-                entry.section == ShellSection.live)
-              entry,
-        ];
+        // Yeni liste kopyalama: her menü geçişinde 20k'lık Map/sort patlamasın.
+        final pool = widget.library.entries;
         final phone = miaIsPhone(context);
         final wide = !phone;
         final top = MediaQuery.paddingOf(context).top + (phone ? 100 : 76);
@@ -116,11 +111,11 @@ class _HomePageState extends State<HomePage> {
             ? _picks('featured', pool, recent, favorites, paused, skip).take(6).toList()
             : const <_Pick>[];
         final top10 = offeredTitles([
-          for (final entry in pool)
-            if ((entry.section == ShellSection.movies || entry.section == ShellSection.series) &&
-                !skip.contains(entry.id))
-              entry,
-        ]).take(10).toList();
+          for (final entry in widget.library.entriesFor(ShellSection.movies))
+            if (!skip.contains(entry.id)) entry,
+          for (final entry in widget.library.entriesFor(ShellSection.series))
+            if (!skip.contains(entry.id)) entry,
+        ], cap: 10);
         final gutter = RailMetrics.of(context).gutter;
         return ListView(
           padding: EdgeInsets.only(bottom: phone ? 108 : 40),
@@ -221,14 +216,14 @@ class _HomePageState extends State<HomePage> {
         for (final item in paused.take(18))
           _Pick(item.entry, title: item.title, season: item.season, number: item.number),
       ],
-      'live' => plain([for (final entry in pool) if (entry.section == ShellSection.live) entry]),
+      'live' => plain(widget.library.entriesFor(ShellSection.live)),
       'movies' => plain(offeredTitles([
-        for (final entry in pool)
-          if (entry.section == ShellSection.movies && !skip.contains(entry.id)) entry,
+        for (final entry in widget.library.entriesFor(ShellSection.movies))
+          if (!skip.contains(entry.id)) entry,
       ])),
       'series' => plain(offeredTitles([
-        for (final entry in pool)
-          if (entry.section == ShellSection.series && !skip.contains(entry.id)) entry,
+        for (final entry in widget.library.entriesFor(ShellSection.series))
+          if (!skip.contains(entry.id)) entry,
       ])),
       _ => const [],
     };

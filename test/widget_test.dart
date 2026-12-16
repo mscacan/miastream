@@ -16,14 +16,18 @@ class _QuietLoader extends SourceLoader {
   const _QuietLoader();
 
   @override
-  Future<List<MediaEntry>> load(UserSource source, {void Function(String label, int count)? onPulse}) async => const [];
+  Future<List<MediaEntry>> load(
+    UserSource source, {
+    void Function(String label, int count)? onPulse,
+    void Function(List<MediaEntry> chunk)? onChunk,
+  }) async => const [];
 }
 
 class _FailLoader extends SourceLoader {
   const _FailLoader();
 
   @override
-  Future<List<MediaEntry>> load(UserSource source, {void Function(String label, int count)? onPulse}) async {
+  Future<List<MediaEntry>> load(UserSource source, {void Function(String label, int count)? onPulse, void Function(List<MediaEntry> chunk)? onChunk}) async {
     throw SourceLoadException('Kaynak yanıt vermedi');
   }
 }

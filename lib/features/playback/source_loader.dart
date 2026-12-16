@@ -14,12 +14,13 @@ import 'stalker_api.dart';
 import 'xtream_api.dart';
 
 typedef LoadPulse = void Function(String label, int count);
+typedef LoadChunk = void Function(List<MediaEntry> chunk);
 
 class SourceLoader {
   const SourceLoader();
 
-  Future<List<MediaEntry>> load(UserSource source, {LoadPulse? onPulse}) {
-    return loadUserSource(source, onPulse: onPulse);
+  Future<List<MediaEntry>> load(UserSource source, {LoadPulse? onPulse, LoadChunk? onChunk}) {
+    return loadUserSource(source, onPulse: onPulse, onChunk: onChunk);
   }
 
   Future<List<Episode>> episodes(UserSource source, int seriesId) {
@@ -31,16 +32,23 @@ class SourceLoader {
   }
 }
 
-Future<List<MediaEntry>> loadUserSource(UserSource source, {LoadPulse? onPulse}) async {
+Future<List<MediaEntry>> loadUserSource(UserSource source, {LoadPulse? onPulse, LoadChunk? onChunk}) async {
   switch (source.kind) {
     case UserSourceKind.m3u:
-      return _loadM3u(source, onPulse: onPulse);
+      final entries = await _loadM3u(source, onPulse: onPulse);
+      if (entries.isNotEmpty) {
+        onChunk?.call(entries);
+      }
+      return entries;
     case UserSourceKind.xtream:
-      return _loadXtream(source, onPulse: onPulse);
+      return _loadXtream(source, onPulse: onPulse, onChunk: onChunk);
     case UserSourceKind.stalker:
       onPulse?.call('Portal okunuyor', 0);
       final entries = await loadStalker(source);
       onPulse?.call('Portal hazır', entries.length);
+      if (entries.isNotEmpty) {
+        onChunk?.call(entries);
+      }
       return entries;
   }
 }
@@ -85,7 +93,7 @@ Future<List<MediaEntry>> _parseM3uAway(String body, String sourceId) {
 
 List<MediaEntry> _parseM3uJob((String, String) job) => parseM3u(job.$1, sourceId: job.$2);
 
-Future<List<MediaEntry>> _loadXtream(UserSource source, {LoadPulse? onPulse}) async {
+Future<List<MediaEntry>> _loadXtream(UserSource source, {LoadPulse? onPulse, LoadChunk? onChunk}) async {
   onPulse?.call('Giriş doğrulanıyor', 0);
   final base = xtreamBase(source.value);
   final user = source.username;
@@ -112,19 +120,25 @@ Future<List<MediaEntry>> _loadXtream(UserSource source, {LoadPulse? onPulse}) as
 
   onPulse?.call('Canlı yayın, film ve diziler', 0);
   var count = 0;
-  Future<List<MediaEntry>> counted(Future<List<MediaEntry>> pending, String label) async {
-    final list = await take(pending);
+  // Üç liste paralel iner; hangisi biterse kütüphaneye hemen yazılır.
+  final livePending = take(_live(base, user, pass, source.id));
+  final moviesPending = take(_movies(base, user, pass, source.id));
+  final seriesPending = take(_series(base, user, pass, source.id));
+
+  Future<List<MediaEntry>> collect(Future<List<MediaEntry>> pending, String label) async {
+    final list = await pending;
+    if (list.isNotEmpty) {
+      onChunk?.call(list);
+    }
     count += list.length;
     onPulse?.call(label, count);
     return list;
   }
 
-  final parts = await Future.wait([
-    counted(_live(base, user, pass, source.id), 'Canlı yayınlar'),
-    counted(_movies(base, user, pass, source.id), 'Filmler'),
-    counted(_series(base, user, pass, source.id), 'Diziler'),
-  ]);
-  final entries = <MediaEntry>[...parts[0], ...parts[1], ...parts[2]];
+  final live = await collect(livePending, 'Canlı yayınlar');
+  final movies = await collect(moviesPending, 'Filmler');
+  final series = await collect(seriesPending, 'Diziler');
+  final entries = <MediaEntry>[...live, ...movies, ...series];
   onPulse?.call('İçerikler hazır', entries.length);
   if (entries.isEmpty) {
     final error = failure;

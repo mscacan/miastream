@@ -18,7 +18,7 @@ import 'mia_rail.dart';
 import 'perde_view.dart';
 import 'poster_ink.dart';
 
-class CatalogPage extends StatelessWidget {
+class CatalogPage extends StatefulWidget {
   const CatalogPage({
     super.key,
     required this.section,
@@ -35,6 +35,42 @@ class CatalogPage extends StatelessWidget {
   final VoidCallback onAdd;
   final ValueChanged<MediaEntry> onPlay;
   final ValueChanged<ShellSection>? onFilter;
+
+  @override
+  State<CatalogPage> createState() => _CatalogPageState();
+}
+
+class _CatalogPageState extends State<CatalogPage> {
+  List<MediaEntry>? _allRef;
+  String? _voiceRef;
+  List<MediaEntry> _entries = const [];
+  List<CatalogRail> _rails = const [];
+  List<(String, List<MediaEntry>)> _categories = const [];
+
+  void _sync(List<MediaEntry> all, String voice) {
+    if (identical(all, _allRef) && voice == _voiceRef) {
+      return;
+    }
+    _allRef = all;
+    _voiceRef = voice;
+    final section = widget.section;
+    final loading = widget.library.isLoading && all.length > 400;
+    final entries = !loading && (section == ShellSection.movies || section == ShellSection.series)
+        ? [for (final entry in all) if (catalogKeeps(entry, voice)) entry]
+        : all;
+    _entries = entries;
+    if (loading) {
+      // Yükleme sürerken ağır ray/kategori hesabı TV'yi sonlandırıyor.
+      _rails = const [];
+      _categories = const [];
+      return;
+    }
+    _rails = section == ShellSection.movies || section == ShellSection.series
+        ? smartRails(entries, watched: widget.keeps.recentIn(entries))
+        : const <CatalogRail>[];
+    final tables = _categoryTables(entries);
+    _categories = tables.length > 48 ? tables.sublist(0, 48) : tables;
+  }
 
   Future<void> _newShelf(BuildContext context) async {
     final field = TextEditingController();
@@ -57,26 +93,29 @@ class CatalogPage extends StatelessWidget {
     );
     field.dispose();
     if (saved != null) {
-      keeps.createShelf(saved);
+      widget.keeps.createShelf(saved);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([library, keeps]),
+      listenable: Listenable.merge([widget.library, widget.keeps]),
       builder: (context, _) {
+        final library = widget.library;
+        final keeps = widget.keeps;
+        final section = widget.section;
+        final onAdd = widget.onAdd;
+        final onPlay = widget.onPlay;
+        final onFilter = widget.onFilter;
         final items = library.items;
         final all = library.entriesFor(section);
         final voice = LookScope.of(context).catalogVoice;
-        final entries = section == ShellSection.movies || section == ShellSection.series
-            ? [for (final entry in all) if (catalogKeeps(entry, voice)) entry]
-            : all;
+        _sync(all, voice);
+        final entries = _entries;
+        final rails = _rails;
         final favorites = keeps.favoritesIn(entries);
         final recent = keeps.recentIn(entries);
-        final rails = section == ShellSection.movies || section == ShellSection.series
-            ? smartRails(entries, watched: recent)
-            : const <CatalogRail>[];
         final frames = keeps.framesIn(entries);
         final brief = keeps.shortOnes(entries);
         final contain = section == ShellSection.live;
@@ -111,7 +150,7 @@ class CatalogPage extends StatelessWidget {
             else if (section == ShellSection.live)
               SliverToBoxAdapter(
                 child: PerdeView(
-                  entries: entries,
+                  entries: spotlight(entries, ShellSection.live, count: 12),
                   library: library,
                   onPlay: onPlay,
                   contain: contain,
@@ -157,7 +196,7 @@ class CatalogPage extends StatelessWidget {
               SliverToBoxAdapter(
                 child: _EntryStrip(
                   title: '40 dakikam var',
-                  entries: brief,
+                  entries: _capped(brief, 24),
                   onPlay: onPlay,
                   contain: contain,
                 ),
@@ -166,7 +205,7 @@ class CatalogPage extends StatelessWidget {
               SliverToBoxAdapter(
                 child: _EntryStrip(
                   title: 'Favoriler',
-                  entries: favorites,
+                  entries: _capped(favorites, 24),
                   onPlay: onPlay,
                   contain: contain,
                 ),
@@ -176,7 +215,7 @@ class CatalogPage extends StatelessWidget {
                 SliverToBoxAdapter(
                   child: _EntryStrip(
                     title: shelf.name,
-                    entries: keeps.shelfEntries(shelf, entries),
+                    entries: _capped(keeps.shelfEntries(shelf, entries), 24),
                     onPlay: onPlay,
                     contain: contain,
                   ),
@@ -191,23 +230,13 @@ class CatalogPage extends StatelessWidget {
                     ranked: rail.ranked,
                   ),
                 ),
-            if (section == ShellSection.movies || section == ShellSection.series)
-              SliverToBoxAdapter(
-                child: _CategoryBoard(
-                  rows: _categoryTables(entries),
-                  onPlay: onPlay,
-                ),
-              )
-            else
-              for (final row in _freshRows(entries, section, rails))
-                SliverToBoxAdapter(
-                  child: _EntryStrip(
-                    title: row.$1,
-                    entries: row.$2,
-                    onPlay: onPlay,
-                    contain: section == ShellSection.live,
-                  ),
-                ),
+            // Kategoriler tek tek sonsuz raf olmasın; tahtadan açılsın (20k+ ANR önlemi).
+            SliverToBoxAdapter(
+              child: _CategoryBoard(
+                rows: _categories,
+                onPlay: onPlay,
+              ),
+            ),
             SliverToBoxAdapter(
               child: Align(
                 alignment: Alignment.centerLeft,
@@ -709,6 +738,10 @@ class _FrameStrip extends StatelessWidget {
   }
 }
 
+List<MediaEntry> _capped(List<MediaEntry> entries, int max) {
+  return entries.length > max ? entries.sublist(0, max) : entries;
+}
+
 List<(String, List<MediaEntry>)> _categoryTables(List<MediaEntry> entries) {
   return [for (final row in _rows(entries)) if (row.$2.length >= 4) row];
 }
@@ -889,29 +922,6 @@ const _categoryColors = <Color>[
   Color(0xFF0F766E),
   Color(0xFF7E22CE),
 ];
-
-List<(String, List<MediaEntry>)> _freshRows(
-  List<MediaEntry> entries,
-  ShellSection section,
-  List<CatalogRail> rails,
-) {
-  if (section != ShellSection.movies && section != ShellSection.series) {
-    return _rows(entries);
-  }
-  final used = <String>{
-    for (final rail in rails)
-      for (final entry in rail.entries) entry.id,
-  };
-  final rows = <(String, List<MediaEntry>)>[];
-  for (final row in _rows(entries)) {
-    final fresh = [for (final entry in row.$2) if (used.add(entry.id)) entry];
-    if (fresh.length < 4) {
-      continue;
-    }
-    rows.add((row.$1, fresh.length > 18 ? fresh.sublist(0, 18) : fresh));
-  }
-  return rows;
-}
 
 List<(String, List<MediaEntry>)> _rows(List<MediaEntry> entries) {
   final order = <String>[];

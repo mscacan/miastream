@@ -66,13 +66,22 @@ String? shortPlot(String? plot) {
 }
 
 List<MediaEntry> spotlight(List<MediaEntry> entries, ShellSection section, {int count = 5, int shift = 0}) {
-  final rows = [for (final entry in entries) if (entry.section == section) entry];
-  if (rows.isEmpty) {
+  // 20k kayıtta tam sıralama TV'yi öldürür; küçük bir örneklem üzerinden seç.
+  final filtered = <MediaEntry>[];
+  for (final entry in entries) {
+    if (entry.section == section) {
+      filtered.add(entry);
+      if (filtered.length >= 80) {
+        break;
+      }
+    }
+  }
+  if (filtered.isEmpty) {
     return const [];
   }
-  final ranked = rows.asMap().entries.toList();
+  final ranked = filtered.asMap().entries.toList();
   ranked.sort((a, b) {
-    final byScore = _freshScore(b, rows.length).compareTo(_freshScore(a, rows.length));
+    final byScore = _freshScore(b, filtered.length).compareTo(_freshScore(a, filtered.length));
     if (byScore != 0) {
       return byScore;
     }
@@ -159,9 +168,17 @@ MediaEntry? tonightPick(List<MediaEntry> entries, Set<String> favorites, DateTim
 }
 
 List<MediaEntry> featuredMix(List<MediaEntry> entries, {int limit = 18, Set<String> skip = const {}}) {
-  final open = [for (final entry in entries) if (!skip.contains(entry.id)) entry];
   List<MediaEntry> column(ShellSection section) {
-    final rows = [for (final entry in open) if (entry.section == section) entry];
+    final rows = <MediaEntry>[];
+    for (final entry in entries) {
+      if (entry.section != section || skip.contains(entry.id)) {
+        continue;
+      }
+      rows.add(entry);
+      if (rows.length >= 64) {
+        break;
+      }
+    }
     rows.sort(compareOffer);
     return rows;
   }
@@ -196,7 +213,11 @@ List<MediaEntry> becauseYouWatched(
   final seeds = recent.take(4).toList();
   final seen = {for (final entry in recent) entry.id, ...skip};
   final scored = <(int, MediaEntry)>[];
+  var scanned = 0;
   for (final entry in entries) {
+    if (scanned >= 800) {
+      break;
+    }
     if (seen.contains(entry.id)) {
       continue;
     }
@@ -205,6 +226,7 @@ List<MediaEntry> becauseYouWatched(
         entry.section != ShellSection.live) {
       continue;
     }
+    scanned++;
     var score = 0;
     if (readsArabic(entry)) {
       score -= 6;
@@ -391,9 +413,18 @@ int compareOffer(MediaEntry a, MediaEntry b) {
   return a.title.compareTo(b.title);
 }
 
-List<MediaEntry> offeredTitles(List<MediaEntry> entries) {
-  final rows = [...entries]..sort(compareOffer);
-  return rows;
+List<MediaEntry> offeredTitles(List<MediaEntry> entries, {int cap = 48}) {
+  if (entries.isEmpty) {
+    return const [];
+  }
+  if (entries.length <= cap) {
+    return [...entries]..sort(compareOffer);
+  }
+  // Tam sıralama yerine eşit aralıklı örneklem; menü geçişinde ANR olmasın.
+  final step = (entries.length / 400).ceil().clamp(1, entries.length);
+  final sample = <MediaEntry>[for (var i = 0; i < entries.length; i += step) entries[i]];
+  sample.sort(compareOffer);
+  return sample.length > cap ? sample.sublist(0, cap) : sample;
 }
 
 double? _rating(String? raw) {

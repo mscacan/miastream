@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -81,10 +82,22 @@ class UserLibrary extends ChangeNotifier {
   List<MediaEntry>? _all;
   final Map<ShellSection, List<MediaEntry>> _bySection = {};
   DateTime _lastPulse = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastChunkNotify = DateTime.fromMillisecondsSinceEpoch(0);
 
   void _catalogChanged() {
     _all = null;
     _bySection.clear();
+  }
+
+  void _chunkArrived({bool force = false}) {
+    _catalogChanged();
+    final now = DateTime.now();
+    // Progressive yüklemede her parçada UI yenilemek 20k'da çökertiyor.
+    if (!force && now.difference(_lastChunkNotify) < const Duration(milliseconds: 1200)) {
+      return;
+    }
+    _lastChunkNotify = now;
+    _notify();
   }
 
   bool isFavorite(String id) => _favorites.contains(id);
@@ -233,37 +246,86 @@ class UserLibrary extends ChangeNotifier {
     _loading.add(stored.id);
     loadLabel = 'Bağlanıyor';
     loadCount = 0;
+    _entries[stored.id] = [];
     _notify();
-    try {
-      final entries = await _loader.load(stored, onPulse: _pulse);
-      if (_disposed) {
-        return 'Kaynak yanıt vermedi';
+    final ready = Completer<String?>();
+    var opened = false;
+
+    void openOk() {
+      if (opened || ready.isCompleted) {
+        return;
       }
-      _entries[stored.id] = entries;
-      _catalogChanged();
-      _errors.remove(stored.id);
-      _savedAt = _now();
-      await _persist();
-      return null;
-    } on SourceLoadException catch (error) {
-      _errors[stored.id] = error.message;
-      return error.message;
-    } catch (_) {
-      _errors[stored.id] = 'Kaynak yanıt vermedi';
-      return 'Kaynak yanıt vermedi';
-    } finally {
-      _loading.remove(stored.id);
-      if (!_disposed) {
-        _notify();
-      }
+      opened = true;
+      ready.complete(null);
     }
+
+    () async {
+      try {
+        final entries = await _loader.load(
+          stored,
+          onPulse: _pulse,
+          onChunk: (chunk) {
+            if (_disposed || chunk.isEmpty) {
+              return;
+            }
+            final bag = _entries.putIfAbsent(stored.id, () => <MediaEntry>[]);
+            bag.addAll(chunk);
+            _errors.remove(stored.id);
+            final first = !opened;
+            _chunkArrived(force: first);
+            openOk();
+          },
+        );
+        if (_disposed) {
+          if (!ready.isCompleted) {
+            ready.complete('Kaynak yanıt vermedi');
+          }
+          return;
+        }
+        _entries[stored.id] = entries;
+        _catalogChanged();
+        _errors.remove(stored.id);
+        _savedAt = _now();
+        await _persist();
+        openOk();
+      } on SourceLoadException catch (error) {
+        _errors[stored.id] = error.message;
+        if (!ready.isCompleted) {
+          ready.complete(error.message);
+        }
+      } catch (_) {
+        _errors[stored.id] = 'Kaynak yanıt vermedi';
+        if (!ready.isCompleted) {
+          ready.complete('Kaynak yanıt vermedi');
+        }
+      } finally {
+        _loading.remove(stored.id);
+        if (!_disposed) {
+          _notify();
+        }
+      }
+    }();
+
+    return ready.future;
   }
 
   Future<bool> _reload(UserSource source) async {
     _loading.add(source.id);
     _notify();
     try {
-      final entries = await _loader.load(source, onPulse: _pulse);
+      final bag = <MediaEntry>[];
+      _entries[source.id] = bag;
+      final entries = await _loader.load(
+        source,
+        onPulse: _pulse,
+        onChunk: (chunk) {
+          if (_disposed || chunk.isEmpty) {
+            return;
+          }
+          bag.addAll(chunk);
+          _chunkArrived();
+        },
+      );
       if (_disposed) {
         return false;
       }

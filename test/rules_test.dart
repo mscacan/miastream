@@ -13,7 +13,7 @@ class _QuietLoader extends SourceLoader {
   const _QuietLoader();
 
   @override
-  Future<List<MediaEntry>> load(UserSource source, {void Function(String label, int count)? onPulse}) async => const [];
+  Future<List<MediaEntry>> load(UserSource source, {void Function(String label, int count)? onPulse, void Function(List<MediaEntry> chunk)? onChunk}) async => const [];
 }
 
 void main() {
@@ -133,7 +133,7 @@ class _CountingLoader extends SourceLoader {
   var calls = 0;
 
   @override
-  Future<List<MediaEntry>> load(UserSource source, {void Function(String label, int count)? onPulse}) async {
+  Future<List<MediaEntry>> load(UserSource source, {void Function(String label, int count)? onPulse, void Function(List<MediaEntry> chunk)? onChunk}) async {
     calls += 1;
     return entries;
   }
